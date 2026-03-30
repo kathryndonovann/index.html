@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bridge Loan 3D Risk Cube</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: Arial, sans-serif; background: #fff; color: #1a1a1a; padding: 1rem; }
+canvas { display: block; width: 100%; border-radius: 12px; }
+.controls { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; margin-top: 1rem; }
+.ctrl-card { background: #f5f5f3; border-radius: 8px; padding: 12px 14px; }
+.ctrl-label { font-size: 12px; color: #666; margin-bottom: 4px; letter-spacing: 0.03em; }
+.ctrl-value { font-size: 20px; font-weight: 500; color: #1a1a1a; margin-bottom: 8px; }
+input[type=range] { width: 100%; accent-color: #378add; }
+.verdict { margin-top: 1rem; border-radius: 8px; padding: 12px 16px; font-size: 14px; font-weight: 500; text-align: center; transition: background 0.3s; }
+.legend { display: flex; gap: 16px; justify-content: center; margin-top: 10px; flex-wrap: wrap; }
+.leg-item { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #666; }
+.leg-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+h2 { font-size: 16px; font-weight: 500; margin-bottom: 4px; color: #1a1a1a; }
+.subtitle { font-size: 12px; color: #888; margin-bottom: 1rem; }
+</style>
+</head>
+<body>
+<div style="padding: 1rem 0;">
+  <h2>Bridge loan 3D risk cube</h2>
+  <p class="subtitle">487 Flower St, Costa Mesa CA — drag to rotate, use sliders to adjust deal parameters</p>
+  <canvas id="c" height="420"></canvas>
+  <div class="legend">
+    <div class="leg-item"><div class="leg-dot" style="background:#3fc97e"></div>Approve</div>
+    <div class="leg-item"><div class="leg-dot" style="background:#f5a623"></div>Conditional</div>
+    <div class="leg-item"><div class="leg-dot" style="background:#e24b4a"></div>Decline</div>
+    <div class="leg-item"><div class="leg-dot" style="background:#378add;border:2px solid #185fa5"></div>This deal</div>
+  </div>
+  <div class="controls">
+    <div class="ctrl-card">
+      <div class="ctrl-label">LTV</div>
+      <div class="ctrl-value" id="ltv-val">70.0%</div>
+      <input type="range" min="40" max="90" step="1" value="70" id="ltv-sl">
+    </div>
+    <div class="ctrl-card">
+      <div class="ctrl-label">FICO score</div>
+      <div class="ctrl-value" id="fico-val">629</div>
+      <input type="range" min="500" max="800" step="1" value="629" id="fico-sl">
+    </div>
+    <div class="ctrl-card">
+      <div class="ctrl-label">Exit strategy score</div>
+      <div class="ctrl-value" id="exit-val">20 / 100</div>
+      <input type="range" min="0" max="100" step="1" value="20" id="exit-sl">
+    </div>
+  </div>
+  <div class="verdict" id="verdict">Evaluating...</div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+
+function resize() {
+  const w = canvas.parentElement.clientWidth;
+  renderer.setSize(w, 420);
+  camera.aspect = w / 420;
+  camera.updateProjectionMatrix();
+}
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
+camera.position.set(2.8, 2.2, 3.2);
+camera.lookAt(0.5, 0.5, 0.5);
+
+const ambient = new THREE.AmbientLight(0xffffff, 0.7);
+scene.add(ambient);
+const dir = new THREE.DirectionalLight(0xffffff, 0.6);
+dir.position.set(3, 4, 3);
+scene.add(dir);
+
+function norm(val, min, max) { return (val - min) / (max - min); }
+
+const LTV_MIN=40, LTV_MAX=90;
+const FICO_MIN=500, FICO_MAX=800;
+const EXIT_MIN=0, EXIT_MAX=100;
+
+const PARTICLE_N = 2800;
+const positions = new Float32Array(PARTICLE_N * 3);
+const colors    = new Float32Array(PARTICLE_N * 3);
+
+function riskScore(ltv, fico, exit) {
+  let score = 0;
+  if (ltv <= 65) score += 40;
+  else if (ltv <= 70) score += 25;
+  else if (ltv <= 75) score += 10;
+  if (fico >= 700) score += 35;
+  else if (fico >= 660) score += 22;
+  else if (fico >= 640) score += 12;
+  score += (exit / 100) * 25;
+  return score;
+}
+
+function scoreToRGB(score) {
+  if (score >= 65) return [0.24, 0.79, 0.49];
+  if (score >= 42) return [0.96, 0.65, 0.14];
+  return [0.89, 0.29, 0.29];
+}
+
+for (let i = 0; i < PARTICLE_N; i++) {
+  const x = Math.random();
+  const y = Math.random();
+  const z = Math.random();
+  positions[i*3]   = x;
+  positions[i*3+1] = y;
+  positions[i*3+2] = z;
+  const s = riskScore(
+    LTV_MIN  + x * (LTV_MAX  - LTV_MIN),
+    FICO_MIN + y * (FICO_MAX - FICO_MIN),
+    EXIT_MIN + z * (EXIT_MAX - EXIT_MIN)
+  );
+  const [r,g,b] = scoreToRGB(s);
+  colors[i*3]=r; colors[i*3+1]=g; colors[i*3+2]=b;
+}
+
+const ptGeo = new THREE.BufferGeometry();
+ptGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+ptGeo.setAttribute('color',    new THREE.BufferAttribute(colors, 3));
+const ptMat = new THREE.PointsMaterial({ size: 0.025, vertexColors: true, transparent: true, opacity: 0.55 });
+const points = new THREE.Points(ptGeo, ptMat);
+
+const boxGeo = new THREE.BoxGeometry(1,1,1);
+const edgesGeo = new THREE.EdgesGeometry(boxGeo);
+const edgesMat = new THREE.LineBasicMaterial({ color: 0x888888, transparent: true, opacity: 0.3 });
+const wireframe = new THREE.LineSegments(edgesGeo, edgesMat);
+wireframe.position.set(0.5, 0.5, 0.5);
+
+function makeLabel(text, pos) {
+  const cv = document.createElement('canvas');
+  cv.width=256; cv.height=64;
+  const ctx = cv.getContext('2d');
+  ctx.clearRect(0,0,256,64);
+  ctx.fillStyle='#888888';
+  ctx.font='28px Arial';
+  ctx.textAlign='center';
+  ctx.textBaseline='middle';
+  ctx.fillText(text,128,32);
+  const tex = new THREE.CanvasTexture(cv);
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true });
+  const sprite = new THREE.Sprite(mat);
+  sprite.position.set(...pos);
+  sprite.scale.set(0.6,0.15,1);
+  scene.add(sprite);
+}
+makeLabel('LTV →',        [0.5, -0.12, -0.05]);
+makeLabel('← FICO',      [-0.18, 0.5, -0.05]);
+makeLabel('Exit score →',[-0.08, -0.12, 0.5]);
+
+const dealGeo = new THREE.SphereGeometry(0.045, 16, 16);
+const dealMat = new THREE.MeshPhongMaterial({ color: 0x378add, emissive: 0x185fa5, emissiveIntensity: 0.4 });
+const dealSphere = new THREE.Mesh(dealGeo, dealMat);
+
+const ringGeo = new THREE.TorusGeometry(0.07, 0.008, 8, 32);
+const ringMat = new THREE.MeshBasicMaterial({ color: 0x378add, transparent: true, opacity: 0.7 });
+const ring = new THREE.Mesh(ringGeo, ringMat);
+
+const group = new THREE.Group();
+group.add(points); group.add(wireframe); group.add(dealSphere); group.add(ring);
+scene.add(group);
+
+let isDragging=false, lastX=0, lastY=0, rotX=0.3, rotY=-0.4;
+
+canvas.addEventListener('mousedown', e => { isDragging=true; lastX=e.clientX; lastY=e.clientY; });
+window.addEventListener('mouseup', () => isDragging=false);
+window.addEventListener('mousemove', e => {
+  if (!isDragging) return;
+  rotY += (e.clientX-lastX)*0.008;
+  rotX += (e.clientY-lastY)*0.008;
+  rotX = Math.max(-1.2, Math.min(1.2, rotX));
+  lastX=e.clientX; lastY=e.clientY;
+});
+canvas.addEventListener('touchstart', e => { isDragging=true; lastX=e.touches[0].clientX; lastY=e.touches[0].clientY; });
+canvas.addEventListener('touchend', () => isDragging=false);
+canvas.addEventListener('touchmove', e => {
+  if (!isDragging) return;
+  rotY += (e.touches[0].clientX-lastX)*0.008;
+  rotX += (e.touches[0].clientY-lastY)*0.008;
+  rotX = Math.max(-1.2, Math.min(1.2, rotX));
+  lastX=e.touches[0].clientX; lastY=e.touches[0].clientY;
+  e.preventDefault();
+}, { passive:false });
+
+const ltvSl=document.getElementById('ltv-sl');
+const ficoSl=document.getElementById('fico-sl');
+const exitSl=document.getElementById('exit-sl');
+const ltvVal=document.getElementById('ltv-val');
+const ficoVal=document.getElementById('fico-val');
+const exitVal=document.getElementById('exit-val');
+const verdict=document.getElementById('verdict');
+
+function update() {
+  const ltv=parseInt(ltvSl.value), fico=parseInt(ficoSl.value), exit=parseInt(exitSl.value);
+  ltvVal.textContent=ltv+'.0%';
+  ficoVal.textContent=fico;
+  exitVal.textContent=exit+' / 100';
+  const x=norm(ltv,LTV_MIN,LTV_MAX), y=norm(fico,FICO_MIN,FICO_MAX), z=norm(exit,EXIT_MIN,EXIT_MAX);
+  dealSphere.position.set(x,y,z);
+  ring.position.set(x,y,z);
+  const score=riskScore(ltv,fico,exit);
+  if (score>=65) {
+    verdict.textContent='Approve — strong deal structure across all three dimensions';
+    verdict.style.background='rgba(63,201,126,0.15)';
+    verdict.style.color='#0f6e56';
+  } else if (score>=42) {
+    verdict.textContent='Conditional approval — one or more risk factors need to be addressed';
+    verdict.style.background='rgba(245,166,35,0.15)';
+    verdict.style.color='#854f0b';
+  } else {
+    verdict.textContent='Decline — risk profile is outside acceptable lending parameters';
+    verdict.style.background='rgba(226,75,74,0.12)';
+    verdict.style.color='#a32d2d';
+  }
+}
+
+ltvSl.addEventListener('input', update);
+ficoSl.addEventListener('input', update);
+exitSl.addEventListener('input', update);
+update();
+
+function animate() {
+  requestAnimationFrame(animate);
+  group.rotation.x=rotX;
+  group.rotation.y=rotY;
+  ring.rotation.z+=0.02;
+  if (!isDragging) rotY+=0.002;
+  renderer.render(scene, camera);
+}
+
+resize();
+window.addEventListener('resize', resize);
+animate();
+</script>
+</body>
+</html>
